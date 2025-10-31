@@ -1,0 +1,19 @@
+name: CD Pipeline
+
+on:
+  workflow_run:
+    workflows: ["CI Pipeline"]
+    types:
+      - completed
+
+jobs:
+  deploy:
+    runs-on: self-hosted
+    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+
+    steps:
+      - name: Pull latest image
+        run: sudo docker pull archiebryann/video-demo-web:latest
+
+      - name: Update service
+        run: sudo docker service update --image archiebryann/video-demo-web:latest myapp_backend

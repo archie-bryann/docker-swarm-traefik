@@ -1,0 +1,73 @@
+version: "3.8"
+
+services:
+  traefik:
+    image: traefik:v2.10
+    command:
+      - "--api.dashboard=true"
+      - "--providers.docker.swarmMode=true"
+      - "--providers.docker.exposedByDefault=false"
+      - "--providers.docker.network=app-network"
+      - "--entrypoints.web.address=:80"
+      - "--entrypoints.websecure.address=:443"
+      - "--certificatesresolvers.letsencrypt.acme.httpchallenge=true"
+      - "--certificatesresolvers.letsencrypt.acme.httpchallenge.entrypoint=web"
+      - "--certificatesresolvers.letsencrypt.acme.email=your-email@example.com"
+      - "--certificatesresolvers.letsencrypt.acme.storage=/letsencrypt/acme.json"
+    ports:
+      - "80:80"
+      - "443:443"
+      - "8080:8080" # Traefik dashboard
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - traefik-certificates:/letsencrypt
+    networks:
+      - app-network
+    deploy:
+      placement:
+        constraints:
+          - node.role == manager
+
+  backend:
+    image: archiebryann/video-demo-web:latest
+    command: "./bin/rails server -b 0.0.0.0"
+    environment:
+      RAILS_ENV: production
+      POSTGRES_HOST: your-db-host.db.ondigitalocean.com
+      POSTGRES_DB: videodb_production
+      POSTGRES_USER: dean
+      POSTGRES_PASSWORD: password123
+      RAILS_MASTER_KEY: 169a416e80ae5efd52345b0e2fb6dced
+    networks:
+      - app-network
+    deploy:
+      replicas: 2
+      labels:
+        - "traefik.enable=true"
+        - "traefik.http.routers.backend.rule=Host(`api.tof.com`)"
+        - "traefik.http.routers.backend.entrypoints=web,websecure"
+        - "traefik.http.routers.backend.tls.certresolver=letsencrypt"
+        - "traefik.http.services.backend.loadbalancer.server.port=3000"
+
+  frontend:
+    image: archiebryann/react-router-app:latest
+    command: "npm run start"
+    environment:
+      NODE_ENV: production
+    networks:
+      - app-network
+    deploy:
+      replicas: 2
+      labels:
+        - "traefik.enable=true"
+        - "traefik.http.routers.frontend.rule=Host(`tof.com`) || Host(`www.tof.com`)"
+        - "traefik.http.routers.frontend.entrypoints=web,websecure"
+        - "traefik.http.routers.frontend.tls.certresolver=letsencrypt"
+        - "traefik.http.services.frontend.loadbalancer.server.port=3000"
+
+volumes:
+  traefik-certificates:
+
+networks:
+  app-network:
+    external: true
